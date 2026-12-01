@@ -354,6 +354,7 @@
       <button class="tab-btn" data-group="listeners" data-tab="listening" onclick="showTab('listening')" hidden>Listening</button>
       <button class="tab-btn" data-group="listeners" data-tab="reports" onclick="showTab('reports')" hidden>Reports</button>
       <button class="tab-btn" data-group="listeners" data-tab="mcomments" onclick="showTab('mcomments')" hidden>Comments</button>
+      <button class="tab-btn" data-group="listeners" data-tab="qrcards" onclick="showTab('qrcards')" hidden>QR &amp; Cards</button>
       <button class="tab-btn" data-group="utilities" data-tab="vision" onclick="showTab('vision')" hidden>Vision</button>
       <button class="tab-btn" data-group="utilities" data-tab="visionupload" onclick="showTab('visionupload')" hidden>To Vision</button>
       <button class="tab-btn" data-group="utilities" data-tab="fpcheck" onclick="showTab('fpcheck')" hidden>Check Audio</button>
@@ -1389,6 +1390,123 @@
       </div>
     </div>
 
+    <!-- ── QR & Cards tab (2026-12-01) ─────────────────────────
+         MAD's poster QR codes, QR results, cash voucher cards and event passes.
+         Replaces MAD's /admin/cards page. Every action is MAD's admin API, called
+         from this server (routes/qr-cards.js) — the key never reaches the browser.
+         QR codes are drawn here (qrcode-generator), never by a web service. -->
+    <div id="tab-qrcards" class="tab-panel">
+      <style>
+        #tab-qrcards .qc-row { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:12px }
+        #tab-qrcards label.qc-f { display:flex; flex-direction:column; gap:4px; font-size:0.78rem; color:var(--muted) }
+        #tab-qrcards input, #tab-qrcards select { padding:6px 10px; border-radius:5px; border:1px solid var(--border); background:var(--bg); color:var(--text); font:inherit; font-size:0.84rem; min-width:0 }
+        #tab-qrcards .qc-hint { font-size:0.82rem; color:var(--muted); margin-bottom:12px }
+        #tab-qrcards .qc-out { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; margin-top:6px }
+        #tab-qrcards .qc-qr { width:200px; height:200px; border:1px solid var(--border); border-radius:6px; padding:8px; background:#fff; flex:none }
+        #tab-qrcards .qc-qr svg { width:100%; height:100%; display:block }
+        #tab-qrcards .qc-url { font-family:ui-monospace,Menlo,monospace; font-size:0.8rem; word-break:break-all }
+        #tab-qrcards .qc-msg { font-size:0.82rem; margin-top:8px }
+        #tab-qrcards .qc-msg.bad { color:var(--red) } #tab-qrcards .qc-msg.good { color:var(--green) }
+        #tab-qrcards ul.qc-tips { margin:4px 0 0 18px; color:var(--muted); font-size:0.8rem }
+        #tab-qrcards table { width:100%; border-collapse:collapse; font-size:0.82rem }
+        #tab-qrcards th { padding:6px 8px; text-align:left; color:var(--muted); background:var(--bg) }
+        #tab-qrcards td { padding:6px 8px; border-top:1px solid var(--border) }
+        #tab-qrcards .n { text-align:right; font-variant-numeric:tabular-nums }
+      </style>
+
+      <div class="import-section">
+        <h3>MAD site</h3>
+        <div class="qc-row">
+          <label class="qc-f">Make codes on <select id="qcSite" onchange="qcSiteChanged()"></select></label>
+          <span id="qcSiteNote" style="font-size:0.82rem;color:var(--muted);padding-bottom:6px"></span>
+        </div>
+        <p class="qc-hint" style="margin:0">MAD keeps the codes; this tab asks MAD to make them, using MAD’s admin key held on the GalloIngest server.
+          The QR codes point at the site chosen here — test codes only work on the test site.</p>
+      </div>
+
+      <div class="import-section">
+        <h3>1. Poster QR code</h3>
+        <p class="qc-hint">One QR per poster or venue. It opens a small page with <strong>Free 7-day trial</strong>, <strong>Subscribe</strong> and
+          <strong>Get the Android app</strong>. The name you give it is how its scans, trials and sales are counted in <strong>QR results</strong>.</p>
+        <div class="qc-row">
+          <label class="qc-f" style="flex:1">Poster or venue name <input id="qcPosterSrc" placeholder="e.g. soweto-taxi-rank" maxlength="37" onkeydown="if(event.key==='Enter')qcPoster()"></label>
+          <button class="btn btn-ghost" onclick="qcPoster()">Make QR code</button>
+        </div>
+        <div class="qc-out" id="qcPosterOut" hidden>
+          <div class="qc-qr" id="qcPosterQr"></div>
+          <div style="flex:1;min-width:260px">
+            <div style="font-size:0.82rem">Link: <span class="qc-url" id="qcPosterUrl"></span></div>
+            <div style="margin:10px 0;display:flex;gap:6px">
+              <button class="btn btn-ghost" onclick="qcSavePng('qcPosterQr')">Save as PNG</button>
+              <button class="btn btn-ghost" onclick="qcSaveSvg('qcPosterQr')">Save as SVG</button>
+            </div>
+            <div style="font-size:0.8rem;color:var(--muted)">Printing tips:</div>
+            <ul class="qc-tips">
+              <li>Print the short link under the QR (<strong id="qcPosterShort"></strong>) for phones that can’t scan.</li>
+              <li>At least 3 cm wide on a flyer, 10 cm on a poster seen from a few steps away.</li>
+              <li>Keep a white border around it. Test a scan in dim light before printing many.</li>
+              <li>Say what it gives: “Scan for a free week of 100 years of SA music”.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="import-section">
+        <h3>2. QR results</h3>
+        <p class="qc-hint">Last 30 days, from MAD’s own counters. A sale is counted when the buyer comes back to the site after paying, so it can be a little lower than the real number.</p>
+        <button class="btn btn-ghost" onclick="qcResults()">Show results</button>
+        <div id="qcResults" style="margin-top:10px"></div>
+      </div>
+
+      <div class="import-section">
+        <h3>3. Voucher cards (cash)</h3>
+        <p class="qc-hint">Each card carries its own code and QR code. The buyer scans it and is signed straight in. The days start on the <strong>first scan</strong>,
+          not when the card is printed. Collect the money for a batch before you hand it over. If cards go missing, switch the batch off: unused cards stop working,
+          cards already scanned keep working. <strong>Making cards writes the codes to MAD’s FileMaker.</strong></p>
+        <div class="qc-row">
+          <label class="qc-f">Batch name <input id="qcBatchName" placeholder="e.g. B1" maxlength="10" size="10"></label>
+          <label class="qc-f">Each card gives <select id="qcBatchDays"><option value="30">30 days</option><option value="7">7 days</option></select></label>
+          <label class="qc-f">How many <input id="qcBatchCount" type="number" min="1" max="200" value="10" style="width:80px"></label>
+          <label class="qc-f" style="flex:1">Note (who it’s for) <input id="qcBatchNote" maxlength="80" placeholder="e.g. Thabo’s spaza, paid 1 Dec"></label>
+          <button class="btn btn-ghost" id="qcBatchMake" onclick="qcMakeBatch()">Make cards</button>
+        </div>
+        <div class="qc-msg" id="qcBatchMsg" hidden></div>
+        <div style="margin-top:12px"><button class="btn btn-ghost" onclick="qcBatches()">Show batches</button></div>
+        <div id="qcBatches" style="margin-top:10px"></div>
+        <ul class="qc-tips" style="margin-top:10px">
+          <li>The print sheet is credit-card size (85 × 54 mm), 10 to an A4 page. Print on card at 100% (not “fit to page”) and cut on the dashed lines.</li>
+          <li>Anyone who scans a card first gets it, like airtime, so keep unsold cards out of sight or cover the QR with a scratch-off sticker.</li>
+          <li>Write down which batch went to which seller.</li>
+        </ul>
+      </div>
+
+      <div class="import-section">
+        <h3>4. Event pass</h3>
+        <p class="qc-hint">One QR code for an event. Everyone who scans it gets free listening for the hours you choose, until the last day or until the limit is reached
+          (0 = no limit). No card, no email. Each phone gets one pass per event. MAD signs the link, so nobody can change its hours or dates.</p>
+        <div class="qc-row">
+          <label class="qc-f">Event name <input id="qcEvName" placeholder="e.g. braai-fest-dec" maxlength="30"></label>
+          <label class="qc-f">Free for <select id="qcEvHours"><option value="24">24 hours</option><option value="48" selected>48 hours</option><option value="72">72 hours</option><option value="168">7 days</option></select></label>
+          <label class="qc-f">Last day to scan <input id="qcEvUntil" type="date"></label>
+          <label class="qc-f">Limit (0 = no limit) <input id="qcEvMax" type="number" min="0" max="5000" value="0" style="width:110px"></label>
+          <button class="btn btn-ghost" onclick="qcEvent()">Make event QR</button>
+        </div>
+        <div class="qc-msg" id="qcEvMsg" hidden></div>
+        <div class="qc-out" id="qcEvOut" hidden>
+          <div class="qc-qr" id="qcEvQr"></div>
+          <div style="flex:1;min-width:260px">
+            <div style="font-size:0.82rem">Link: <span class="qc-url" id="qcEvUrl"></span></div>
+            <div id="qcEvGiven" style="font-size:0.82rem;margin-top:8px"></div>
+            <div style="margin:10px 0;display:flex;gap:6px">
+              <button class="btn btn-ghost" onclick="qcSavePng('qcEvQr')">Save as PNG</button>
+              <button class="btn btn-ghost" onclick="qcSaveSvg('qcEvQr')">Save as SVG</button>
+            </div>
+            <div style="font-size:0.8rem;color:var(--muted)">To end it early, the event name goes into <code>EVENT_PASSES_OFF</code> on MAD’s Render settings.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="tab-fpcheck" class="tab-panel">
       <div class="import-section">
         <h3>Check Audio — is there a Gallo recording in it?</h3>
@@ -2183,6 +2301,10 @@
 
 <!-- ExcelJS for client-side .xlsx generation with cell styling (used by Export Report) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<!-- qrcode-generator draws the QR & Cards tab's codes here in the browser — card codes are access codes and never go to a QR service.
+     Same pinned version and hash as MAD's page. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"
+        integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 
 <script>
 // ── Server hiccups ───────────────────────────────────────────────────────────
@@ -2997,6 +3119,7 @@ function showTab(name) {
   if (name === 'fpcheck') fpInit()
   if (name === 'makecover') mkInit()
   if (name === 'mcomments') mcLoad()
+  if (name === 'qrcards') qcInit()
   if (name === 'hqstems') hqInit()
 }
 
@@ -3050,6 +3173,176 @@ async function mcBlock(i, block) {
   const j = await (await api(`/api/comments-admin/author/${block ? 'block' : 'unblock'}`, 'POST', { email: c.email, hideAll })).json()
   if (!j.ok) { alert(j.error || 'That didn’t work.'); return }
   mcLoad()
+}
+
+// ── QR & Cards tab (2026-12-01): MAD's poster QRs, QR results, voucher cards and event passes ─────
+// routes/qr-cards.js calls MAD's admin API with MAD's key; this page only ever talks to GalloIngest.
+// QR codes are drawn here (qrcode-generator): level M for posters/events, Q for cards that get handled.
+let _qcSites = [], _qcFile = {}
+const qcSite = () => _qcSites.find(s => s.id === $('qcSite').value)
+async function qcInit() {
+  if (!$('qcEvUntil').value) $('qcEvUntil').value = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
+  try {
+    const j = await (await api('/api/qr-cards/sites')).json()
+    if (!j.ok) throw new Error(j.error)
+    _qcSites = j.sites
+    const keep = $('qcSite').value || localStorage.getItem('qcSite') || 'test'
+    $('qcSite').innerHTML = _qcSites.map(s => `<option value="${s.id}">${esc(s.label)} — ${esc(s.url.replace(/^https?:\/\//, ''))}</option>`).join('')
+    $('qcSite').value = _qcSites.some(s => s.id === keep) ? keep : _qcSites[0].id
+    qcSiteChanged()
+  } catch (e) { $('qcSiteNote').textContent = e.message }
+}
+function qcSiteChanged() {
+  const s = qcSite(); if (!s) return
+  try { localStorage.setItem('qcSite', s.id) } catch {}
+  $('qcSiteNote').innerHTML = s.ready ? '<span style="color:var(--green)">Admin key set.</span>'
+    : `<span style="color:var(--red)">No admin key for this site yet</span> — add <code>MAD_${s.id.toUpperCase()}_ADMIN_KEY</code> to GalloIngest’s settings. Poster QR codes still work without it.`
+  $('qcPosterOut').hidden = true; $('qcEvOut').hidden = true
+  $('qcResults').innerHTML = ''; $('qcBatches').innerHTML = ''; qcSay('qcBatchMsg', ''); qcSay('qcEvMsg', '')
+}
+function qcSay(id, text, kind = '') { const el = $(id); el.textContent = text; el.className = 'qc-msg ' + kind; el.hidden = !text }
+// MAD's answer, or an Error with its message. A partial batch comes back as data (some cards were made).
+async function qcCall(path, method = 'GET', body = null) {
+  const s = qcSite(); if (!s) throw new Error('Choose a MAD site first.')
+  const r = await api(`/api/qr-cards/${s.id}${path}`, method, body)
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok && !j.partial) throw new Error(j.error || `Error ${r.status}`)
+  return j
+}
+function qcSvg(text, level = 'M') {
+  const qr = qrcode(0, level); qr.addData(text); qr.make()
+  return qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true })
+}
+function qcDownload(name, href) { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove() }
+function qcSaveSvg(box) {
+  const url = URL.createObjectURL(new Blob([$(box).innerHTML], { type: 'image/svg+xml' }))
+  qcDownload(`mad-${_qcFile[box] || 'qr'}-qr.svg`, url); setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function qcSavePng(box) {
+  const img = new Image()
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = c.height = 1200
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1200, 1200); g.imageSmoothingEnabled = false
+    g.drawImage(img, 0, 0, 1200, 1200)
+    qcDownload(`mad-${_qcFile[box] || 'qr'}-qr.png`, c.toDataURL('image/png'))
+  }
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString($(box).querySelector('svg')))
+}
+
+// 1. Poster QR — just a link to <site>/go?src=<name>; nothing is stored, so no key is needed.
+function qcPoster() {
+  const s = qcSite(); if (!s) return
+  const src = $('qcPosterSrc').value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 37)
+  $('qcPosterSrc').value = src
+  const url = s.url + '/go' + (src ? '?src=' + encodeURIComponent(src) : '')
+  $('qcPosterQr').innerHTML = qcSvg(url, 'M'); _qcFile.qcPosterQr = 'poster' + (src ? '-' + src : '')
+  $('qcPosterUrl').textContent = url
+  $('qcPosterShort').textContent = s.url.replace(/^https?:\/\//, '') + '/go'
+  $('qcPosterOut').hidden = false
+}
+
+// 2. QR results
+async function qcResults() {
+  $('qcResults').innerHTML = '<div class="loading-state"><span class="spin">⟳</span> Loading…</div>'
+  try {
+    const j = await qcCall('/report')
+    $('qcResults').innerHTML = j.rows.length ? '<table><thead><tr><th>Poster / event</th><th class="n">Scans</th><th class="n">Trials</th><th class="n">Checkouts</th><th class="n">Sales</th></tr></thead><tbody>' +
+      j.rows.map(r => `<tr><td>${esc(r.name)}</td><td class="n">${r.land}</td><td class="n">${r.trial}</td><td class="n">${r.checkout}</td><td class="n">${r.sale}</td></tr>`).join('') + '</tbody></table>'
+      : '<div class="empty-state">No QR scans in the last 30 days yet.</div>'
+  } catch (e) { $('qcResults').innerHTML = `<div class="qc-msg bad">${esc(e.message)}</div>` }
+}
+
+// 3. Voucher cards — printed from a hidden frame (85 × 54 mm cards, 2 × 5 on A4, dashed cut lines, no price).
+function qcPrintCards(cards) {
+  const s = qcSite(), host = s.url.replace(/^https?:\/\//, '')
+  const body = cards.map(c => {
+    const link = `${s.url}/access?token=${encodeURIComponent(c.code)}`
+    return `<div class="vcard"><div class="l"><img class="logo" src="${esc(s.url)}/img/Madmusiclogonew.png" alt="MAD">` +
+      `<div class="len">${Number(c.days)}-day pass</div><div class="sub">100 years of South African music</div>` +
+      `<div class="how">Scan to start. Your ${Number(c.days)} days begin on your first scan.<br>No camera? Go to ${esc(host)}/access and enter:</div>` +
+      `<div class="code">${esc(c.code)}</div><div class="serial">Card ${esc(c.batch || '')} · ${esc(c.serial)}</div>` +
+      `</div><div class="q">${qcSvg(link, 'Q')}</div></div>`
+  }).join('')
+  const css = `@page{size:A4;margin:10mm}*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111}
+    #sheet{display:grid;grid-template-columns:85mm 85mm;grid-auto-rows:54mm;justify-content:center}
+    .vcard{border:.3mm dashed #999;padding:4mm;display:flex;gap:3mm;break-inside:avoid;page-break-inside:avoid;overflow:hidden}
+    .l{flex:1;display:flex;flex-direction:column;min-width:0}.logo{height:7mm;align-self:flex-start}
+    .len{font-size:15pt;font-weight:800;margin:2mm 0 0;letter-spacing:-.01em}.sub{font-size:7.5pt;color:#333;margin:.5mm 0 0}
+    .how{font-size:6.8pt;color:#333;margin:auto 0 0;line-height:1.3}.code{font-family:ui-monospace,Menlo,monospace;font-size:9pt;font-weight:700;margin:1mm 0 0}
+    .serial{font-size:6.5pt;color:#555;margin:.5mm 0 0}.q{width:30mm;height:30mm;align-self:center;flex:none}.q svg{width:100%;height:100%;display:block}`
+  $('qcPrintFrame')?.remove()
+  const f = document.createElement('iframe')
+  f.id = 'qcPrintFrame'; f.setAttribute('aria-hidden', 'true')
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'
+  document.body.appendChild(f)
+  const d = f.contentDocument
+  d.open(); d.write(`<!doctype html><html><head><meta charset="utf-8"><title>MAD cards</title><style>${css}</style></head><body><div id="sheet">${body}</div></body></html>`); d.close()
+  // Let the logos load (or fail) before the print dialog opens.
+  const imgs = [...d.images]
+  Promise.race([
+    Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r }))),
+    new Promise(r => setTimeout(r, 4000)),
+  ]).then(() => { f.contentWindow.focus(); f.contentWindow.print() })
+}
+async function qcMakeBatch() {
+  const s = qcSite()
+  const body = { batch: $('qcBatchName').value.trim().toUpperCase(), days: Number($('qcBatchDays').value), count: Number($('qcBatchCount').value), note: $('qcBatchNote').value.trim() }
+  if (!/^[A-Z0-9]{1,10}$/.test(body.batch)) return qcSay('qcBatchMsg', 'Give the batch a name of 1–10 letters or digits, e.g. B1.', 'bad')
+  if (!(body.count >= 1 && body.count <= 200)) return qcSay('qcBatchMsg', 'Make 1 to 200 cards at a time.', 'bad')
+  if (!confirm(`Make ${body.count} cards of ${body.days} days in batch ${body.batch} on the ${s.label.toLowerCase()} (${s.url})?\n\nThis writes ${body.count} real codes to MAD’s FileMaker.`)) return
+  const btn = $('qcBatchMake'); btn.disabled = true
+  qcSay('qcBatchMsg', `Making ${body.count} cards… (about a second per 4 cards)`)
+  try {
+    const d = await qcCall('/batches', 'POST', body)
+    if (d.partial) qcSay('qcBatchMsg', d.error + ' The cards made so far can still be printed from “Show batches”.', 'bad')
+    else qcSay('qcBatchMsg', `Batch ${d.batch}: ${d.cards.length} cards made. Printing…`, 'good')
+    if (d.cards?.length) qcPrintCards(d.cards.map(c => ({ batch: d.batch, ...c })))
+    qcBatches()
+  } catch (e) { qcSay('qcBatchMsg', e.message, 'bad') } finally { btn.disabled = false }
+}
+async function qcBatches() {
+  $('qcBatches').innerHTML = '<div class="loading-state"><span class="spin">⟳</span> Loading…</div>'
+  try {
+    const d = await qcCall('/batches')
+    $('qcBatches').innerHTML = '<table><thead><tr><th>Batch</th><th>Days</th><th class="n">Cards</th><th class="n">Scanned</th><th class="n">Not yet</th><th class="n">Off</th><th></th></tr></thead><tbody>' +
+      ((d.batches || []).map(b => `<tr><td><strong>${esc(b.batch)}</strong></td><td>${esc((b.days || []).join(', '))}</td><td class="n">${b.total}</td><td class="n">${b.used}</td><td class="n">${b.unused}</td><td class="n">${b.off}</td>
+        <td style="white-space:nowrap;text-align:right"><button class="btn btn-ghost" onclick="qcReprint('${esc(b.batch)}')">Print unused</button>
+        ${b.unused ? `<button class="btn btn-red" onclick="qcSwitchOff('${esc(b.batch)}')">Switch off unused</button>` : ''}</td></tr>`).join('')
+        || '<tr><td colspan="7" style="color:var(--muted)">No batches yet.</td></tr>') + '</tbody></table>'
+  } catch (e) { $('qcBatches').innerHTML = `<div class="qc-msg bad">${esc(e.message)}</div>` }
+}
+async function qcReprint(batch) {
+  try {
+    const d = await qcCall('/batches/' + encodeURIComponent(batch))
+    const unused = d.cards.filter(c => c.active && !c.used)
+    if (!unused.length) return qcSay('qcBatchMsg', `Every card in batch ${batch} is scanned or switched off.`)
+    qcSay('qcBatchMsg', `Printing ${unused.length} unused card(s) of batch ${batch}…`)
+    qcPrintCards(unused)
+  } catch (e) { qcSay('qcBatchMsg', e.message, 'bad') }
+}
+async function qcSwitchOff(batch) {
+  if (!confirm(`Switch off the UNUSED cards of batch ${batch} on the ${qcSite().label.toLowerCase()}?\n\nThey stop working for good. Cards already scanned keep working.`)) return
+  try {
+    const d = await qcCall(`/batches/${encodeURIComponent(batch)}/off`, 'POST', {})
+    qcSay('qcBatchMsg', `Switched off ${d.switched} card(s). ${d.keptUsed} already-scanned card(s) keep working.`, 'good')
+    qcBatches()
+  } catch (e) { qcSay('qcBatchMsg', e.message, 'bad') }
+}
+
+// 4. Event pass — MAD signs the link (its AUTH_SECRET); this tab only draws it.
+async function qcEvent() {
+  const e = $('qcEvName').value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30)
+  $('qcEvName').value = e
+  qcSay('qcEvMsg', 'Asking MAD for the link…')
+  try {
+    const d = await qcCall('/event-link', 'POST', { e, h: Number($('qcEvHours').value), u: $('qcEvUntil').value, m: Number($('qcEvMax').value) })
+    $('qcEvQr').innerHTML = qcSvg(d.url, 'M'); _qcFile.qcEvQr = 'event-' + d.e
+    $('qcEvUrl').textContent = d.url
+    $('qcEvGiven').textContent = d.given == null ? 'Couldn’t count the passes given just now (the link is still good).'
+      : `Passes given so far: ${d.given}${d.m ? ' of ' + d.m : ' (no limit)'}. ${d.h} hours each. Scanning ends after ${d.u}.`
+    $('qcEvOut').hidden = false
+    qcSay('qcEvMsg', '')
+  } catch (err) { $('qcEvOut').hidden = true; qcSay('qcEvMsg', err.message, 'bad') }
 }
 
 // ── Make Cover tab (2026-10-15): a generated cover for one album, saved through the cover pipeline ─────

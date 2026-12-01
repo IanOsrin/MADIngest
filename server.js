@@ -26,6 +26,7 @@ import visionUtilityRouter, { VISION_DELETE_ENABLED, VISION_DELETE_ALLOW } from 
 import galloAudioRouter from './routes/gallo-audio.js'
 import heroBannerRouter from './routes/hero-banner.js'
 import coversRouter from './routes/covers.js'
+import qrCardsRouter from './routes/qr-cards.js'
 import { getValueList } from './lib/fm-gallo.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -198,6 +199,7 @@ app.use('/api/vision-util', visionUtilityRouter)  // browser-based file ops — 
 app.use('/api/gallo', galloAudioRouter)
 app.use('/api/reports', reportsRouter)
 app.use('/api/packs', packsRouter)
+app.use('/api/qr-cards', qrCardsRouter)   // QR & Cards tab: MAD poster QRs, voucher cards, event passes (via MAD's admin API)
 app.use('/api/comments-admin', commentsAdminRouter)   // moderate MAD's timed comments (hide/show, block authors)
 app.use('/api/fingerprint', fingerprintRouter)   // Check Audio: Gallo recordings in any audio (works on the Mac with the Bandlab index)
 app.use('/api/hq-stems', hqStemsRouter)   // Mad Mixer HQ stems: Vision → S3 hqstems/ + MADMixer HQ_Stems   // Mad Mixer loop packs → S3 packs/ + MADMixer (browser-read folders, works hosted)

@@ -80,6 +80,15 @@ services:
       # Leave it unset and those features say "not configured".
       - key: MIRROR_DATABASE_URL
         sync: false
+      # QR & Cards tab (routes/qr-cards.js): MAD's admin key per MAD site — each
+      # is that site's ADMIN_SECRET on MAD's own Render service. A site without
+      # its key shows in the tab but can't make cards, results or event links.
+      # The site addresses default to madmusic.onrender.com / musicafricadirect.com
+      # (override with MAD_TEST_URL / MAD_LIVE_URL).
+      - key: MAD_TEST_ADMIN_KEY
+        sync: false
+      - key: MAD_LIVE_ADMIN_KEY
+        sync: false
       # FileMaker server-side asset path
       - key: FM_SERVER_ASSET_PATH
         value: /Macintosh HD/Users/fmuser/Documents/Vision.localized/gallo-music-files-wavs
