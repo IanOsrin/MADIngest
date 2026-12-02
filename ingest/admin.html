@@ -1482,12 +1482,12 @@
       </div>
 
       <div class="import-section">
-        <h3>4. Event pass</h3>
-        <p class="qc-hint">One QR code for an event. Everyone who scans it gets free listening for the hours you choose, until the last day or until the limit is reached
-          (0 = no limit). No card needed; each person types their email. Each phone gets one pass per event. MAD signs the link, so nobody can change its hours or dates.</p>
+        <h3>4. Event or shop pass</h3>
+        <p class="qc-hint">One QR code for an event or a shop. Everyone who scans it gets free listening for the hours you choose, until the last day or until the limit is reached
+          (0 = no limit). No card needed; each person types their email. Each phone gets one pass per event. A 30-day pass is one per email. MAD signs the link, so nobody can change its hours or dates.</p>
         <div class="qc-row">
           <label class="qc-f">Event name <input id="qcEvName" placeholder="e.g. braai-fest-dec" maxlength="30"></label>
-          <label class="qc-f">Free for <select id="qcEvHours"><option value="24">24 hours</option><option value="48" selected>48 hours</option><option value="72">72 hours</option><option value="168">7 days</option></select></label>
+          <label class="qc-f">Free for <select id="qcEvHours"><option value="24">24 hours</option><option value="48" selected>48 hours</option><option value="72">72 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
           <label class="qc-f">Last day to scan <input id="qcEvUntil" type="date"></label>
           <label class="qc-f">Limit (0 = no limit) <input id="qcEvMax" type="number" min="0" max="5000" value="0" style="width:110px"></label>
           <button class="btn btn-ghost" onclick="qcEvent()">Make event QR</button>
