@@ -13,7 +13,7 @@
 //   GET  /api/qr-cards/:site/report                   → { ok, rows: [{ name, campaign, land, trial, checkout, sale }] }  (last 30 days)
 //   GET  /api/qr-cards/:site/batches                  → MAD's list of card batches
 //   GET  /api/qr-cards/:site/batches/:id              → one batch with its codes (for printing)
-//   POST /api/qr-cards/:site/batches   { batch, days, count, note }   → makes cards (writes to MAD's FileMaker)
+//   POST /api/qr-cards/:site/batches   { batch, days, count, note, free }   → makes cards (writes to MAD's FileMaker)
 //   POST /api/qr-cards/:site/batches/:id/off          → switches off the batch's unused cards
 //   POST /api/qr-cards/:site/event-link { e, h, u, m } → MAD's signed event link (url points at the chosen site)
 //   GET  /api/qr-cards/:site/event/:id                → passes given so far
@@ -101,8 +101,9 @@ router.get('/:site/batches/:id', async (req, res) => {
 })
 
 router.post('/:site/batches', async (req, res) => {
-  const { batch, days, count, note } = req.body || {}
-  pass(res, await mad(req.params.site, 'POST', '/api/cards/batches', { batch: String(batch || '').trim().toUpperCase(), days: Number(days), count: Number(count), note: String(note || '').slice(0, 80) }))
+  // free = given away, not sold: MAD marks plays on these cards GIVEAWAY, so no royalties are paid on them.
+  const { batch, days, count, note, free } = req.body || {}
+  pass(res, await mad(req.params.site, 'POST', '/api/cards/batches', { batch: String(batch || '').trim().toUpperCase(), days: Number(days), count: Number(count), note: String(note || '').slice(0, 80), free: free === true }))
 })
 
 router.post('/:site/batches/:id/off', async (req, res) => {
