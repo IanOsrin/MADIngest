@@ -62,7 +62,7 @@ import { languageNameToCode } from '../lib/language-codes.js'
 import { generateDDEX382 } from '../lib/ddex-generate.js'
 import { buildDdexPackage, planDdex, validateDdexMeta, validateDdexAudio, renderDdexPackageXml } from '../lib/ddex-build.js'
 import AdmZip from 'adm-zip'
-import { loadMetadata, lookupByIsrc, lookupByCatalogue, lookupAlbumTracks, lookupByFilename, lookupByBarcodeAndSeq, lookupCataloguesByBarcode, searchMetadata, getStatus, getAllRows, appendRow as appendMetadataRow, mergeFromBuffer as mergeMetadataFromBuffer, extractHeaders as extractMetadataHeaders, mergeWithMapping as mergeMetadataWithMapping, updateRow as updateMetadataRow, updateRowsBulk as updateMetadataRowsBulk, deleteRow as deleteMetadataRow, deleteRows as deleteMetadataRows, replaceFromBuffer as replaceMetadataFromBuffer, CACHE_COLUMNS, ALBUM_FIELD_KEYS } from '../lib/metadata-cache.js'
+import { loadMetadata, lookupByIsrc, lookupByCatalogue, lookupAlbumTracks, lookupByFilename, lookupByBarcodeAndSeq, lookupCataloguesByBarcode, searchMetadata, getStatus, getAllRows, appendRow as appendMetadataRow, mergeFromBuffer as mergeMetadataFromBuffer, extractHeaders as extractMetadataHeaders, mergeWithMapping as mergeMetadataWithMapping, updateRow as updateMetadataRow, updateRowsBulk as updateMetadataRowsBulk, deleteRow as deleteMetadataRow, deleteRows as deleteMetadataRows, insertRow as insertMetadataRow, replaceFromBuffer as replaceMetadataFromBuffer, CACHE_COLUMNS, ALBUM_FIELD_KEYS } from '../lib/metadata-cache.js'
 import { previewDbSync, applyDbSync, buildFieldData as buildDbSyncFieldData,
          MAM_SONG_KEYS, MAM_ALBUM_KEYS } from '../lib/cache-db-sync.js'
 import { parseIngroovesBuffers, diffAgainstCache } from '../lib/ingrooves-sync.js'
@@ -2350,6 +2350,22 @@ router.post('/metadata/rows-delete', adminAuth, express.json({ limit: '5mb' }), 
   try {
     const result = await deleteMetadataRows(indices, expect)
     console.log(`[Metadata] Found-set delete: ${result.deleted} row(s) removed (${result.count} remain)`)
+    res.json(result)
+  } catch (err) {
+    res.status(409).json({ error: err.message })
+  }
+})
+
+// Insert a new row right after `afterIndex` (Cache Viewer: copy a row, then
+// paste it as a new row). `expect` guards the anchor row against a store that
+// changed underneath the viewer.
+router.post('/metadata/row-insert', adminAuth, express.json(), async (req, res) => {
+  const { afterIndex, data, expect } = req.body || {}
+  if (!Number.isInteger(afterIndex) || afterIndex < 0) return res.status(400).json({ error: 'afterIndex required' })
+  if (!data || typeof data !== 'object')              return res.status(400).json({ error: 'data required' })
+  try {
+    const result = await insertMetadataRow(afterIndex, data, expect)
+    console.log(`[Metadata] Row inserted at ${result.index} (${result.count} rows)`)
     res.json(result)
   } catch (err) {
     res.status(409).json({ error: err.message })

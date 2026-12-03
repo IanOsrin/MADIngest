@@ -755,7 +755,7 @@
           edge to resize), filter per column, or search across everything.
           It works like Excel: <strong>click a cell and just type</strong> to replace its value
           (double-click or F2 edits in place), <strong>arrow keys move</strong>, Enter saves and
-          moves down, Tab saves and moves right, Esc cancels; ✕ deletes a row.
+          moves down, Tab saves and moves right, Esc cancels; ✕ deletes a row; <strong>⧉ copies a row</strong> — then <strong>⧉ Paste as new row</strong> inserts a copy straight below it (paste as often as you like). Changing a <strong>catalogue number</strong> that other rows share asks whether it is for just this row (e.g. a pasted copy) or the whole album.
           <strong>Shift+↓/↑ (or shift-click)</strong> selects a column range — then
           <strong>⌘/Ctrl-D</strong> fills the top value down, <strong>Enter</strong> types one
           value into every selected row, and <strong>⌘/Ctrl-V</strong> pastes a block copied from
@@ -830,6 +830,8 @@
           <button class="btn btn-ghost" style="font-size:0.78rem" onclick="xvClearFilters()">✕ Clear filters</button>
           <button class="btn btn-ghost" id="xvDeleteFoundBtn" style="font-size:0.78rem;color:var(--red);border-color:rgba(217,83,79,0.35)"
             onclick="xvDeleteFoundSet()">🗑 Delete found set</button>
+          <button class="btn btn-ghost" id="xvPasteNewBtn" style="display:none;font-size:0.78rem;color:var(--gold);border-color:rgba(212,175,55,0.5)"
+            onclick="xvPasteNewRow()">⧉ Paste as new row</button>
           <span id="xvCount" style="font-size:0.78rem;color:var(--muted)"></span>
         </div>
 
@@ -7523,6 +7525,11 @@ let _xvSortDir = 1
 let _xvGlobal  = ''
 let _xvFilters = {}     // colIdx → lowercase needle
 let _xvShown   = XV_PAGE
+let _xvCopied  = null   // ⧉ copied row: { ref: the _xvRaw row object, data: {…snapshot} }
+// Rows made by "Paste as new row" (this session). Their Catalogue edits save
+// to that row ONLY — a paste shares its source's catalogue, so the normal
+// album-wide save would rewrite the source row's catalogue too.
+let _xvPastedRows = new WeakSet()
 
 // Rebuild the grid rows from _xvRaw (after load, or after a delete shifts
 // server indexes). Keeps filter/sort state; only the row set changes.
@@ -7563,6 +7570,7 @@ async function xvLoadCache() {
       data.rows.push(...pd.rows)
     }
     _xvRaw  = data.rows || []
+    _xvCopied = null; $('xvPasteNewBtn').style.display = 'none'   // reload = new row objects
     _xvCols = data.columns || null
     xvRebuildSheet()
     _xvSortCol = -1; _xvSortDir = 1; _xvGlobal = ''; _xvFilters = {}; _xvShown = XV_PAGE
@@ -7594,6 +7602,7 @@ function xvApplyColWidths() {
             '#xvWrap td.xv-sel{background:rgba(212,175,55,0.10)}\n' +
             '#xvWrap td.xv-anchor{outline:2px solid var(--gold);outline-offset:-2px;background:rgba(212,175,55,0.10)}\n' +
             '#xvWrap td.xv-fillprev{outline:1px dashed var(--gold);outline-offset:-1px}\n' +
+            '#xvWrap tr.xv-copied td{box-shadow:inset 0 1px 0 var(--gold),inset 0 -1px 0 var(--gold)}\n' +
             '#xvFillHandle{position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;background:var(--gold);border:1px solid var(--bg);cursor:crosshair;z-index:3}\n'
   for (const [col, w] of Object.entries(_xvColW)) {
     const n = Number(col) + 2   // +1 delete column, +1 1-based nth-child
@@ -7629,7 +7638,7 @@ document.addEventListener('mousedown', e => {
 function xvBuildTable() {
   const sheet = _xvSheet
   $('xvWrap').innerHTML = `<table style="font-size:0.78rem"><thead>
-    <tr><th style="position:sticky;top:0;z-index:2;width:26px"></th>${sheet.headers.map((h, i) =>
+    <tr><th style="position:sticky;top:0;z-index:2;width:62px"></th>${sheet.headers.map((h, i) =>
       `<th id="xvTh${i}" style="position:sticky;top:0;z-index:2" onclick="xvSortBy(${i})">${esc(h)}<span class="xv-grip" data-col="${i}" onclick="event.stopPropagation()" style="position:absolute;top:0;right:0;width:7px;height:100%;cursor:col-resize"></span></th>`).join('')}</tr>
     <tr><th class="xv-filter-th" style="position:sticky;z-index:2;background:var(--bg-lift);padding:4px 8px"></th>${sheet.headers.map((_, i) =>
       `<th class="xv-filter-th" style="position:sticky;z-index:2;background:var(--bg-lift);padding:4px 8px">
@@ -7791,7 +7800,9 @@ function xvRenderBody() {
   const rows  = xvFilteredRows()
   const slice = rows.slice(0, _xvShown)
   $('xvBody').innerHTML = slice.map(r =>
-    `<tr><td style="padding:4px 6px"><button class="btn btn-ghost" title="Delete this row"
+    `<tr${_xvCopied && _xvRaw[r.i] === _xvCopied.ref ? ' class="xv-copied"' : ''}><td style="padding:4px 6px;white-space:nowrap"><button class="btn btn-ghost" title="Copy this row"
+        style="padding:0 6px;font-size:0.72rem;margin-right:3px"
+        onclick="xvCopyRow(${r.i})">⧉</button><button class="btn btn-ghost" title="Delete this row"
         style="padding:0 6px;font-size:0.72rem;color:var(--red);border-color:rgba(217,83,79,0.3)"
         onclick="xvDeleteRow(${r.i})">✕</button></td>${r.c.map((c, col) =>
       `<td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:cell"
@@ -7818,6 +7829,49 @@ const XV_ALBUM_KEYS = ['album_title', 'album_artist', 'release_date', 'original_
                        'catalogue', 'barcode', 'language', 'label', 'p_line', 'c_line']
 const XV_KEY_LABEL  = Object.fromEntries(XV_COLS.map(([k, l]) => [k, l]))
 const _xvNormCat    = s => String(s || '').trim().toLowerCase().replace(/[\s\-_]+/g, '')
+// Does editing `key` on row i save album-wide? Album-level keys do — except
+// Catalogue on a pasted row, which re-files just that row under a new cat #.
+const xvFansOut = (i, key) => XV_ALBUM_KEYS.includes(key) && !!_xvRaw[i]?.catalogue &&
+                              !(key === 'catalogue' && _xvPastedRows.has(_xvRaw[i]))
+
+// Another cache row carries the same ISRC → row i is (or has) a copy. After a
+// reload this is the only sign left that a row came from "Paste as new row".
+const xvHasIsrcTwin = i => {
+  const k = String(_xvRaw[i]?.isrc || '').trim().toUpperCase()
+  return !!k && _xvRaw.some((r, j) => j !== i && String(r.isrc || '').trim().toUpperCase() === k)
+}
+
+// How many cache rows share row i's catalogue (itself included).
+const xvAlbumSize = i => {
+  const k = _xvNormCat(_xvRaw[i]?.catalogue)
+  return k ? _xvRaw.reduce((n, r) => n + (r.catalogue && _xvNormCat(r.catalogue) === k ? 1 : 0), 0) : 0
+}
+
+// Catalogue edits: ask whether the new number is for just the edited row(s)
+// or the whole album. Needed because a pasted copy shares its source's
+// catalogue — after a reload nothing else tells the two apart.
+// Resolves 'row' | 'album' | null (cancelled).
+function xvAskCatScope(rowsLabel, albumLabel, detail) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div')
+    ov.id = 'xvCatScope'
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:400;display:flex;align-items:center;justify-content:center;padding:24px'
+    ov.innerHTML = `<div style="background:var(--bg-lift);border:1px solid var(--border);border-radius:10px;max-width:480px;width:100%;padding:18px 20px">
+      <strong>Change the catalogue number for…</strong>
+      <p style="font-size:0.84rem;color:var(--muted);margin:8px 0 16px">${esc(detail)}</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
+        <button class="btn btn-ghost" data-v="">Cancel</button>
+        <button class="btn btn-ghost" data-v="album">${esc(albumLabel)}</button>
+        <button class="btn" data-v="row" style="color:var(--gold);border-color:rgba(212,175,55,0.5)">${esc(rowsLabel)}</button>
+      </div></div>`
+    const done = v => { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(v || null) }
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); done(null) } }
+    ov.onclick = e => { if (e.target === ov) done(null); const b = e.target.closest('button[data-v]'); if (b) done(b.dataset.v) }
+    document.addEventListener('keydown', onKey, true)
+    document.body.appendChild(ov)
+    ov.querySelector('button[data-v="row"]').focus()
+  })
+}
 
 // ── Bulk cell writes (fill-down / type-over / paste) ─────────────────────────
 // cellEdits: [{ i, key, val }] — applied via ONE server round trip, mirrored
@@ -7830,7 +7884,25 @@ async function xvBulkApply(cellEdits) {
   })
   if (!cellEdits.length) { showToast('Nothing to change'); return }
 
-  const albumEdits = cellEdits.filter(e => XV_ALBUM_KEYS.includes(e.key))
+  // Catalogue edits that would fan out: ask rows-only vs whole album(s).
+  const rowOnly = new Set()   // row indexes whose patch must stay on that row
+  let catAsked = false        // the scope dialog already confirmed the catalogue edits
+  const catEdits = cellEdits.filter(e => e.key === 'catalogue' && xvFansOut(e.i, e.key))
+  if (catEdits.length) {
+    const cats = new Set(catEdits.map(e => _xvNormCat(_xvRaw[e.i]?.catalogue)))
+    const total = _xvRaw.reduce((n, r) => n + (r.catalogue && cats.has(_xvNormCat(r.catalogue)) ? 1 : 0), 0)
+    if (total > catEdits.length) {
+      const scope = await xvAskCatScope(`Only the ${catEdits.length} selected row(s)`, `Whole album(s) — ${total} rows`,
+        `The selected row(s) share their catalogue with ${total - catEdits.length} other row(s).`)
+      if (!scope) return
+      catAsked = true
+      if (scope === 'row') catEdits.forEach(e => {
+        rowOnly.add(e.i)
+        if (xvHasIsrcTwin(e.i)) _xvPastedRows.add(_xvRaw[e.i])   // a copy — keep out of the push
+      })
+    }
+  }
+  const albumEdits = cellEdits.filter(e => xvFansOut(e.i, e.key) && !(e.key === 'catalogue' && (rowOnly.has(e.i) || catAsked)))
   if (albumEdits.length) {
     const albums = new Set(albumEdits.map(e => _xvNormCat(_xvRaw[e.i]?.catalogue)).filter(Boolean))
     if (albums.size >= 1) {
@@ -7847,7 +7919,10 @@ async function xvBulkApply(cellEdits) {
   }
   const olds = new Map()   // "i|key" → old value, for the push queue
   for (const e of cellEdits) olds.set(`${e.i}|${e.key}`, _xvRaw[e.i]?.[e.key] ?? null)
-  const edits = [...perRow.entries()].map(([i, patch]) => ({ index: i, patch, expect: xvExpect(i) }))
+  const fans  = new Map(cellEdits.map(e => [`${e.i}|${e.key}`, xvFansOut(e.i, e.key) && !rowOnly.has(e.i)]))
+  const edits = [...perRow.entries()].map(([i, patch]) => ({ index: i, patch, expect: xvExpect(i),
+    // a pasted row's Catalogue edit keeps the whole patch to that row
+    albumWide: !rowOnly.has(i) && !('catalogue' in patch && _xvPastedRows.has(_xvRaw[i])) }))
 
   const res  = await api('/api/ingest/metadata/rows-bulk', 'PATCH', { edits, albumWide: true })
   const data = await res.json()
@@ -7869,7 +7944,7 @@ async function xvBulkApply(cellEdits) {
         }
       }
       _xvRaw[r.index][key] = v
-      xvQueueChange(r.index, key, old, v, XV_ALBUM_KEYS.includes(key))
+      xvQueueChange(r.index, key, old, v, !!fans.get(`${r.index}|${key}`))
     }
   }
   xvRebuildSheet()
@@ -7977,7 +8052,19 @@ function xvEditCell(td, seedChar = null) {
   const restore = () => { td.textContent = orig; td.title = orig }
 
   const commitSingle = async (val) => {
-    const albumWide = XV_ALBUM_KEYS.includes(key) && !!_xvRaw[i]?.catalogue
+    let albumWide = xvFansOut(i, key)
+    if (albumWide && key === 'catalogue') {
+      const n = xvAlbumSize(i)
+      if (n > 1) {
+        const scope = await xvAskCatScope('Just this row', `Whole album (${n} rows)`,
+          `${n} rows share catalogue "${orig}". Change only this row to "${val}", or every row of the album?`)
+        if (!scope) throw new Error('Change cancelled')
+        albumWide = scope === 'album'
+        // Splitting a row that shares its ISRC with another off to its own
+        // catalogue = re-filing a copy. Keep it out of the push queue.
+        if (!albumWide && xvHasIsrcTwin(i)) _xvPastedRows.add(_xvRaw[i])
+      }
+    }
     const res  = await api('/api/ingest/metadata/row', 'PATCH',
       { index: i, expect: xvExpect(i), patch: { [key]: val }, albumWide })
     const data = await res.json()
@@ -7991,7 +8078,8 @@ function xvEditCell(td, seedChar = null) {
     _xvRaw[i][key] = val === '' ? null : val
     xvRebuildSheet()
     xvRenderBody()
-    showToast(albumWide && data.albumRows ? `Saved to album (${data.albumRows + 1} rows)` : 'Saved')
+    showToast(albumWide && data.albumRows ? `Saved to album (${data.albumRows + 1} rows)`
+      : _xvPastedRows.has(_xvRaw[i]) ? 'Saved — copied row, cache only (not queued for the databases)' : 'Saved')
     xvQueueChange(i, key, orig === '' ? null : orig, val === '' ? null : val, albumWide)
   }
 
@@ -8035,6 +8123,61 @@ function xvEditCell(td, seedChar = null) {
   if (seedChar == null) input.select()   // seeded typing keeps the cursor at the end
 }
 
+// ── Copy a row / paste it as a new row ──────────────────────────────────────
+// ⧉ on a row snapshots its values (Excel semantics: later edits to the source
+// don't change what was copied) and also puts them on the system clipboard
+// tab-separated, so they paste into Excel too. "Paste as new row" inserts the
+// snapshot directly below the copied row — the server persists it like any
+// other cache write. The copy keeps the same ISRC, so edit it if the new row
+// is a different track.
+function xvCopyRow(i) {
+  const r = _xvRaw[i]
+  if (!r) return
+  _xvCopied = { ref: r, data: { ...r } }
+  const tsv = XV_COLS.map(([k]) => r[k] == null ? '' : String(r[k]).replace(/[\t\n\r]+/g, ' ')).join('\t')
+  try { navigator.clipboard?.writeText(tsv).catch(() => {}) } catch {}
+  const btn = $('xvPasteNewBtn')
+  btn.style.display = ''
+  btn.title = `Insert a copy of: ${r.track_artist || r.album_artist || '?'} — ${r.track_name || '?'}`
+  xvRenderBody()
+  showToast(`Row copied — ${r.track_name || r.catalogue || 'row'}. Use ⧉ Paste as new row to add it.`)
+}
+
+async function xvPasteNewRow() {
+  if (!_xvCopied) { showToast('Copy a row first (⧉ next to ✕)', 'error'); return }
+  let anchor = _xvRaw.indexOf(_xvCopied.ref)
+  if (anchor < 0) anchor = _xvRaw.length - 1   // source row deleted since — append at the end
+  if (anchor < 0) { showToast('The cache is empty — nothing to anchor the new row to', 'error'); return }
+  const btn = $('xvPasteNewBtn')
+  btn.disabled = true
+  try {
+    const res  = await api('/api/ingest/metadata/row-insert', 'POST',
+      { afterIndex: anchor, data: _xvCopied.data, expect: xvExpect(anchor) })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    const at = data.index
+    const newRow = { ..._xvCopied.data }
+    _xvRaw.splice(at, 0, newRow)
+    _xvPastedRows.add(newRow)   // its Catalogue edits stay on this row only
+    // Server indexes at/after the insert shifted up — remap the push queue.
+    const remapped = new Map()
+    for (const [idx, entry] of _xvPending) remapped.set(idx >= at ? idx + 1 : idx, entry)
+    _xvPending = remapped
+    xvPushBtnUpdate()
+    xvRebuildSheet()
+    xvRenderBody()
+    // Select the new row's first cell so typing edits it straight away.
+    const v = xvFilteredRows().slice(0, _xvShown).findIndex(r => r.i === at)
+    if (v >= 0) { _xvSel = { col: 0, a: v, b: v }; xvPaintSelection(true) }
+    $('xvFileLabel').textContent = `${data.count.toLocaleString()} rows · S3 store · edited just now`
+    showToast(v >= 0 ? 'New row added below the copied row' : 'New row added (hidden by the current filters/page)', 'success')
+  } catch (err) {
+    showToast(err.message, 'error')
+  } finally {
+    btn.disabled = false
+  }
+}
+
 async function xvDeleteRow(i) {
   const r = _xvRaw[i]
   if (!r) return
@@ -8071,6 +8214,10 @@ let _xvPushTargets = []
 let _xvPending     = new Map()   // cache row index → { changes: { key: {from,to} }, albumWide }
 
 function xvQueueChange(i, key, from, to, albumWide) {
+  // A pasted row is new — it has no record in the databases. Its identity
+  // (old catalogue + ISRC) is its SOURCE's, so a push would find and rewrite
+  // the source track's record. Cache-only: never queue it.
+  if (_xvPastedRows.has(_xvRaw[i])) return
   const entry = _xvPending.get(i) || { changes: {}, albumWide: false }
   // Re-edits of the same cell keep the ORIGINAL from-value (identity matching
   // needs what the DBs still hold); editing back to the original un-queues it.
