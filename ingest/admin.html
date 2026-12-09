@@ -755,14 +755,13 @@
           edge to resize), filter per column, or search across everything.
           It works like Excel: <strong>click a cell and just type</strong> to replace its value
           (double-click or F2 edits in place), <strong>arrow keys move</strong>, Enter saves and
-          moves down, Tab saves and moves right, Esc cancels; ✕ deletes a row; <strong>⧉ copies a row</strong> — then <strong>⧉ Paste as new row</strong> inserts a copy straight below it (paste as often as you like). Changing a <strong>catalogue number</strong> that other rows share asks whether it is for just this row (e.g. a pasted copy) or the whole album.
+          moves down, Tab saves and moves right, Esc cancels; ✕ deletes a row; <strong>⧉ copies a row</strong> — then <strong>⧉ Paste as new row</strong> inserts a copy straight below it (paste as often as you like). Changing an <strong>album-level field</strong> (catalogue, album title/artist, label, ℗/© lines, dates, barcode, language) on an album with other rows asks whether it is for just this row (e.g. a pasted copy) or the whole album.
           <strong>Shift+↓/↑ (or shift-click)</strong> selects a column range — then
           <strong>⌘/Ctrl-D</strong> fills the top value down, <strong>Enter</strong> types one
           value into every selected row, and <strong>⌘/Ctrl-V</strong> pastes a block copied from
           Excel (rows × columns, anchored at the selection). Album-level fields (album title/artist,
           label, ℗/© lines, dates,
-          catalogue, barcode, language) save to every track of the album — bulk edits touching
-          several albums ask first. Saves land in the cache immediately and queue up on the
+          catalogue, barcode, language) ask first: just this row, or every track of the album. Saves land in the cache immediately and queue up on the
           <strong>⇪ Push changes to databases</strong> button — click it when you're done editing
           to review old → new per matched record and push to Music Arena Master, CMS 2024 and
           MadStreamer in one go. For bulk corrections:
@@ -7847,17 +7846,17 @@ const xvAlbumSize = i => {
   return k ? _xvRaw.reduce((n, r) => n + (r.catalogue && _xvNormCat(r.catalogue) === k ? 1 : 0), 0) : 0
 }
 
-// Catalogue edits: ask whether the new number is for just the edited row(s)
-// or the whole album. Needed because a pasted copy shares its source's
-// catalogue — after a reload nothing else tells the two apart.
-// Resolves 'row' | 'album' | null (cancelled).
-function xvAskCatScope(rowsLabel, albumLabel, detail) {
+// Album-level edits: ask whether the new value is for just the edited row(s)
+// or the whole album (every row sharing the catalogue). For Catalogue this
+// is also what lets a pasted copy (same catalogue as its source) be re-filed
+// alone. Resolves 'row' | 'album' | null (cancelled).
+function xvAskCatScope(rowsLabel, albumLabel, detail, fieldLabel = 'catalogue number') {
   return new Promise(resolve => {
     const ov = document.createElement('div')
     ov.id = 'xvCatScope'
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:400;display:flex;align-items:center;justify-content:center;padding:24px'
     ov.innerHTML = `<div style="background:var(--bg-lift);border:1px solid var(--border);border-radius:10px;max-width:480px;width:100%;padding:18px 20px">
-      <strong>Change the catalogue number for…</strong>
+      <strong>Change the ${esc(fieldLabel)} for…</strong>
       <p style="font-size:0.84rem;color:var(--muted);margin:8px 0 16px">${esc(detail)}</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
         <button class="btn btn-ghost" data-v="">Cancel</button>
@@ -7884,30 +7883,25 @@ async function xvBulkApply(cellEdits) {
   })
   if (!cellEdits.length) { showToast('Nothing to change'); return }
 
-  // Catalogue edits that would fan out: ask rows-only vs whole album(s).
+  // Album-level edits that would fan out: ask rows-only vs whole album(s).
   const rowOnly = new Set()   // row indexes whose patch must stay on that row
-  let catAsked = false        // the scope dialog already confirmed the catalogue edits
-  const catEdits = cellEdits.filter(e => e.key === 'catalogue' && xvFansOut(e.i, e.key))
+  const catEdits = cellEdits.filter(e => xvFansOut(e.i, e.key))
   if (catEdits.length) {
-    const cats = new Set(catEdits.map(e => _xvNormCat(_xvRaw[e.i]?.catalogue)))
-    const total = _xvRaw.reduce((n, r) => n + (r.catalogue && cats.has(_xvNormCat(r.catalogue)) ? 1 : 0), 0)
-    if (total > catEdits.length) {
-      const scope = await xvAskCatScope(`Only the ${catEdits.length} selected row(s)`, `Whole album(s) — ${total} rows`,
-        `The selected row(s) share their catalogue with ${total - catEdits.length} other row(s).`)
+    const cats   = new Set(catEdits.map(e => _xvNormCat(_xvRaw[e.i]?.catalogue)))
+    const edited = new Set(catEdits.map(e => e.i))
+    const total  = _xvRaw.reduce((n, r) => n + (r.catalogue && cats.has(_xvNormCat(r.catalogue)) ? 1 : 0), 0)
+    // Only ask when the album(s) have rows beyond the ones being edited —
+    // if every row of the album is selected, "whole album" changes nothing more.
+    if (total > edited.size) {
+      const fields = [...new Set(catEdits.map(e => XV_KEY_LABEL[e.key] || e.key))].join(', ')
+      const scope = await xvAskCatScope(`Only the ${edited.size} selected row(s)`, `Whole album(s) — ${total} rows`,
+        `The selected row(s) share their album with ${total - edited.size} other row(s).`, fields)
       if (!scope) return
-      catAsked = true
       if (scope === 'row') catEdits.forEach(e => {
         rowOnly.add(e.i)
-        if (xvHasIsrcTwin(e.i)) _xvPastedRows.add(_xvRaw[e.i])   // a copy — keep out of the push
+        // re-filing a row that shares its ISRC under a new catalogue = a copy — keep out of the push
+        if (e.key === 'catalogue' && xvHasIsrcTwin(e.i)) _xvPastedRows.add(_xvRaw[e.i])
       })
-    }
-  }
-  const albumEdits = cellEdits.filter(e => xvFansOut(e.i, e.key) && !(e.key === 'catalogue' && (rowOnly.has(e.i) || catAsked)))
-  if (albumEdits.length) {
-    const albums = new Set(albumEdits.map(e => _xvNormCat(_xvRaw[e.i]?.catalogue)).filter(Boolean))
-    if (albums.size >= 1) {
-      const fieldNames = [...new Set(albumEdits.map(e => XV_KEY_LABEL[e.key] || e.key))].join(', ')
-      if (!confirm(`This changes album-level field(s) (${fieldNames}) touching ${albums.size} album(s) — the value applies to EVERY track of each album. Continue?`)) return
     }
   }
 
@@ -8053,16 +8047,17 @@ function xvEditCell(td, seedChar = null) {
 
   const commitSingle = async (val) => {
     let albumWide = xvFansOut(i, key)
-    if (albumWide && key === 'catalogue') {
+    if (albumWide) {
       const n = xvAlbumSize(i)
       if (n > 1) {
+        const label = XV_KEY_LABEL[key] || key
         const scope = await xvAskCatScope('Just this row', `Whole album (${n} rows)`,
-          `${n} rows share catalogue "${orig}". Change only this row to "${val}", or every row of the album?`)
+          `${n} rows share this album. Change ${label} to "${val}" on only this row, or on every row of the album?`, label)
         if (!scope) throw new Error('Change cancelled')
         albumWide = scope === 'album'
-        // Splitting a row that shares its ISRC with another off to its own
-        // catalogue = re-filing a copy. Keep it out of the push queue.
-        if (!albumWide && xvHasIsrcTwin(i)) _xvPastedRows.add(_xvRaw[i])
+        // Re-filing a row that shares its ISRC under its own catalogue =
+        // a copy. Keep it out of the push queue.
+        if (!albumWide && key === 'catalogue' && xvHasIsrcTwin(i)) _xvPastedRows.add(_xvRaw[i])
       }
     }
     const res  = await api('/api/ingest/metadata/row', 'PATCH',
