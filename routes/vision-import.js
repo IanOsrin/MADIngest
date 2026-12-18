@@ -28,6 +28,7 @@ import { mamSession, makeIdAllocator, freeAlbumId, findMamAlbum, createMamAlbum,
 import { findMamRecordsByCatalogue } from '../lib/fm-mam.js'
 import { languageParts } from '../lib/language-codes.js'
 import { readVisionWavInfo, buildSoundInfoBlock, computeVisionMd5 } from '../lib/wav-info.js'
+import { songLengthSeconds, songLengthToFmTime } from '../lib/song-length.js'
 
 const router = Router()
 const AUDIO_RE = /\.(wav|flac|aif|aiff|mp3|m4a)$/i
@@ -489,14 +490,22 @@ router.post('/create', adminAuth, express.json(), async (req, res) => {
         // header) and AudioHashSum (MD5, streamed over the whole file). A
         // read failure never blocks the create — that field just stays empty.
         if (t.audio_url) {
-          // MAM has no "Audio details" field, so that read is skipped there —
-          // it exists only on the Gallo song layout.
-          if (target === 'gallo') {
+          // The header is read for Gallo's "Audio details" block (MAM has no
+          // such field) and, on either target, to fill Duration from the WAV
+          // when the metadata cache has no usable length for the track.
+          const needDuration = songLengthSeconds(t.metadata.duration) == null
+          if (target === 'gallo' || needDuration) {
             try {
               const read = await readVisionWavInfo(t.audio_url)
-              if (read) t.metadata.audio_details = buildSoundInfoBlock(read.info, { modified: read.modified })
+              if (read && target === 'gallo') t.metadata.audio_details = buildSoundInfoBlock(read.info, { modified: read.modified })
+              const sec = read?.info?.durationSec
+              if (needDuration && sec > 0) {
+                t.metadata.duration = songLengthToFmTime(Math.round(sec))
+                t.duration_source = 'wav'
+                console.log(`[vision-import] duration ${t.title}: ${t.metadata.duration} (from WAV header — none in cache)`)
+              }
             } catch (e) {
-              console.warn(`[vision-import] audio-details read failed for ${t.title}: ${e.message}`)
+              console.warn(`[vision-import] WAV header read failed for ${t.title}: ${e.message}`)
             }
           }
           try {
